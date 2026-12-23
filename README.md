@@ -2,6 +2,8 @@
 
 La página entera es una cancha de noche, con reservas en un tablero de estadio.
 
+**[Probala online](https://nachoggarcia1.github.io/demo-futbol5/)**
+
 ![Captura de la página](captura.png)
 
 ## Qué tiene
@@ -13,7 +15,7 @@ La página entera es una cancha de noche, con reservas en un tablero de estadio.
 
 ## Cómo verla
 
-Descargá el repositorio y abrí `index.html` en el navegador. No hay que instalar nada.
+Entrá a [nachoggarcia1.github.io/demo-futbol5/](https://nachoggarcia1.github.io/demo-futbol5/), o descargá el repositorio y abrí `index.html` en el navegador. No hay que instalar nada.
 
 ## Reservas
 
