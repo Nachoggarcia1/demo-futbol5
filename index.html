@@ -286,11 +286,10 @@ footer .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
 {
 /* ================= CONFIG DEL LOCAL ================= */
 const CLUB = {
-  slug: 'el-potrero',
+  slug: 'demo-futbol5',
   nombre: 'El Potrero',
-  // URL de la API pública de la plataforma. Vacío = modo demo con turnos simulados.
-  // Ej: 'https://tuplataforma.com/api/public'
-  api: '',
+  // API pública de TurnoYA. Vacío = turnos simulados.
+  api: 'https://reservaya-3wy8.onrender.com/api/public',
   servicio: 't60',
   abre: 10, cierra: 24,
   recursos: [
@@ -324,7 +323,7 @@ const demo = {
 const api = {
   async negocio() {
     if (!CLUB.api) return null;
-    const r = await fetch(`${CLUB.api}/negocios/${CLUB.slug}`);
+    const r = await fetch(`${CLUB.api}/negocios/${CLUB.slug}`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error('negocio ' + r.status);
     return r.json();
   },
@@ -338,8 +337,7 @@ const api = {
   async reservar(body, precio) {
     if (!CLUB.api) return demo.reservar(body, precio);
     const r = await fetch(`${CLUB.api}/negocios/${CLUB.slug}/reservas`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (r.status === 409) { const e = new Error('ocupado'); e.code = 409; throw e; }
-    if (!r.ok) throw new Error('reserva ' + r.status);
+    if (!r.ok) { const e = new Error((await r.json().catch(() => ({}))).error || 'No se pudo reservar. Probá de nuevo.'); e.code = r.status; throw e; }
     return r.json();
   }
 };
@@ -348,6 +346,11 @@ const api = {
 const $ = id => document.getElementById(id);
 const money = n => '$' + Math.round(n).toLocaleString('es-AR');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Qué tiene que hacer el cliente después de reservar.
+const pasos = (res, sena) => !CLUB.api ? `Seña: ${money(sena)}.`
+  : res.estado === 'pendiente_sena' ? `Te guardamos el horario hasta las ${new Date(res.senaVence).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires' })}. En un club real, transferís la seña de ${money(sena)} al alias que aparece acá y avisás. Como es una demo, no transfieras nada.`
+  : 'Tu turno quedó confirmado.';
+const misTurnos = () => CLUB.api ? `<p><a href="${new URL('/' + CLUB.slug, CLUB.api).href}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">Ver o cancelar mi turno</a> con tu WhatsApp y tu PIN.</p>` : '';
 const DN = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const DL = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const hourOf = iso => +iso.slice(11, 13);
@@ -414,7 +417,7 @@ function drawGrid() {
 function drawFicha() {
   const f = $('ficha');
   if (st.done) {
-    f.innerHTML = `<div class="okbox"><b>¡Turno reservado!</b><p id="okt"></p><p class="sample">${CLUB.api ? '' : 'Modo demo: no se guardó nada.'}</p><div><button class="btn line" type="button" id="again">Reservar otro turno</button></div></div>`;
+    f.innerHTML = `<div class="okbox"><b>¡Turno reservado!</b><p id="okt"></p>${misTurnos()}<p class="sample">${CLUB.api ? '' : 'Modo demo: no se guardó nada.'}</p><div><button class="btn line" type="button" id="again">Reservar otro turno</button></div></div>`;
     $('okt').textContent = st.done;
     $('again').onclick = () => { st.done = null; st.sel = null; loadDay(); save(); };
     return;
@@ -422,22 +425,22 @@ function drawFicha() {
   if (!st.sel) { f.innerHTML = ''; return; }
   const d = days[st.day], r = rec(st.sel.id), h = hourOf(st.sel.inicio);
   f.innerHTML = `<div class="ficha"><div class="what"><b>${esc(r.nombre)}, ${pad(h)}:00 h</b><span>${st.day ? DL[d.getDay()] : 'hoy'} ${d.getDate()} · ${esc(r.detalle || '')} · 60 min</span><span class="money">${money(st.sel.precio)}</span><span>Seña de ${money(st.sel.precio * CLUB.senaPorcentaje / 100)} para confirmar</span></div>
-    <form id="fm"><label>Nombre<input id="fname" autocomplete="given-name" required></label><label>WhatsApp<input id="fphone" type="tel" inputmode="tel" autocomplete="tel" placeholder="298 455 5555" required></label><button class="btn" type="submit" id="send">Reservar y pagar la seña</button></form></div>`;
+    <form id="fm"><label>Nombre<input id="fname" autocomplete="given-name" required></label><label>WhatsApp<input id="fphone" type="tel" inputmode="tel" autocomplete="tel" placeholder="298 455 5555" required></label><label>PIN de 4 números<input id="fpin" type="text" inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="off" title="4 números" required></label><button class="btn" type="submit" id="send">Reservar turno</button></form></div>`;
   $('fname').value = st.fname; $('fphone').value = st.fphone;
   $('fname').oninput = e => { st.fname = e.target.value; save(); };
   $('fphone').oninput = e => { st.fphone = e.target.value; save(); };
   $('fm').onsubmit = async e => {
     e.preventDefault();
     const b = $('send'); b.disabled = true; b.textContent = 'Reservando…';
-    const body = { servicios: [CLUB.servicio], recurso: st.sel.id, inicio: st.sel.inicio, cliente: { nombre: st.fname.trim(), telefono: st.fphone.replace(/\D/g, '') } };
+    const body = { servicios: [CLUB.servicio], recurso: st.sel.id, inicio: st.sel.inicio, cliente: { nombre: st.fname.trim(), telefono: st.fphone.replace(/\D/g, ''), pin: $('fpin').value }, precioEsperado: st.sel.precio };
     try {
       const res = await api.reservar(body, st.sel.precio);
       if (res.pagoUrl) { location.href = res.pagoUrl; return; }
-      st.done = `${st.fname.trim()}, te esperamos en la ${r.nombre} el ${DL[d.getDay()]} ${d.getDate()} a las ${pad(h)}:00. Seña: ${money(res.sena ?? st.sel.precio * .3)}. Te llega la confirmación por WhatsApp.`;
+      st.done = `${st.fname.trim()}, te esperamos en la ${r.nombre} el ${DL[d.getDay()]} ${d.getDate()} a las ${pad(h)}:00. ${pasos(res, res.sena ?? st.sel.precio * .3)}`;
       st.fname = ''; st.fphone = ''; drawFicha(); save();
     } catch (err) {
-      if (err.code === 409) { toast('Ese turno se acaba de ocupar. Elegí otro.'); st.sel = null; loadDay(); }
-      else { toast('No se pudo reservar. Probá de nuevo.'); b.disabled = false; b.textContent = 'Reservar y pagar la seña'; }
+      if (err.code === 409) { toast(err.message || 'Ese turno se acaba de ocupar. Elegí otro.'); st.sel = null; loadDay(); }
+      else { toast(err.code ? err.message : 'No se pudo reservar. Probá de nuevo.'); b.disabled = false; b.textContent = 'Reservar turno'; }
     }
   };
 }
@@ -518,11 +521,20 @@ let tt;
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 2600); }
 function save() { window.claude?.hot?.snapshot?.(() => ({ day: st.day, sel: st.sel, names: st.names, fname: st.fname, fphone: st.fphone })); }
 
+// Trae canchas, servicios y seña de TurnoYA. Si no responde (por ejemplo, el servidor está despertando), la página sigue con turnos simulados.
+async function conectar() {
+  try {
+    const n = await api.negocio(); if (!n) return;
+    const id = m => { const s = n.servicios.find(x => x.minutos === m); if (!s) throw new Error('falta el turno de ' + m); return s.id; };
+    CLUB.servicio = id(60);
+    CLUB.nombre = n.nombre; CLUB.recursos = n.recursos; CLUB.senaPorcentaje = n.senaPorcentaje;
+  } catch { CLUB.api = ''; }
+}
 async function start(d) {
   st.names = ['Fede', 'Lucas', 'Tomi', '', '', 'Martín', 'Juan', 'Pato', '', ''];
   if (d && Array.isArray(d.names)) Object.assign(st, { day: d.day | 0, sel: d.sel || null, names: d.names.slice(0, 10).map(String), fname: d.fname || '', fphone: d.fphone || '' });
-  try { const n = await api.negocio(); if (n) { CLUB.nombre = n.nombre; CLUB.recursos = n.recursos; CLUB.senaPorcentaje = n.senaPorcentaje ?? CLUB.senaPorcentaje; } } catch { }
-  drawDays(); drawInputs(); drawMini(); drawSplit(); heroLed(); loadDay();
+  drawDays(); drawInputs(); drawMini(); drawSplit(); st.loading = true; drawGrid();
+  await conectar(); heroLed(); loadDay();
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? null);
 }
